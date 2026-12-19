@@ -16,7 +16,11 @@ concurrency:
 jobs:
   agent-playbook-gates:
     name: Agent Playbook & Secret Checks
-    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 10
 
     steps:
@@ -46,14 +50,19 @@ jobs:
           fi
           echo "OK: No tracked secret or key files found."
 
+      - name: Lint root scripts
+        run: npm run lint
+
       - name: Validate AGENTS.md, sub-agents, skills, and markdown links
         run: npm run validate
 
       - name: Run root validator, sync, and template-init unit tests
         run: npm test
 
-      - name: Dry-run cross-tool sync & template initializer
+      - name: Dry-run & check cross-tool sync and template initializer
+        shell: bash
         run: |
+          npm run sync:check
           npm run sync:dry-run
           npm run template:init:dry-run
 
@@ -61,7 +70,11 @@ jobs:
   # Add or update a job targeting your own application directory once scaffolded.
   demo-app-gates:
     name: Demo App Quality Gates
-    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 10
 
     steps:
