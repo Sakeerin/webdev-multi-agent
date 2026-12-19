@@ -21,7 +21,7 @@ What [scripts/init-template.mjs](./scripts/init-template.mjs) does automatically
 - Strips `demo:lint`, `demo:test`, and `demo:build` from root [package.json](./package.json) while preserving `validate`, `test`, `sync`, and `template:init` so re-runs stay idempotent.
 - Resets [PLAN.md](./PLAN.md) to the blank 6-step execution template.
 - Re-runs [scripts/validate-agents.mjs](./scripts/validate-agents.mjs) to confirm your playbook is clean.
-- `.github/workflows/ci.yml` automatically skips the `demo-app-quality` job once `demo-app/package.json` is absent.
+- `.github/workflows/ci.yml` automatically skips the `demo-app-gates` job once `demo-app/package.json` is absent.
 
 ---
 
