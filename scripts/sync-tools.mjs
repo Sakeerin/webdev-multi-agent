@@ -63,7 +63,6 @@ export function renderCodexToml({ name, description, skills = [], body = '' }) {
     .replaceAll('](../skills/', '](../../.agents/skills/')
     .replaceAll('<../skills/', '<../../.agents/skills/');
   const normalizedBody = escapeTomlMultilineString(rewrittenBody.trimEnd());
-  const trailingNewline = normalizedBody.endsWith('"') ? '\n' : '\n';
 
   return [
     `# Generated from .agents/agents/${name}.md by scripts/sync-tools.mjs`,
@@ -72,7 +71,7 @@ export function renderCodexToml({ name, description, skills = [], body = '' }) {
     `skills = [${skillsArray}]`,
     `instructions = """`,
     normalizedBody,
-    `"""${trailingNewline}`,
+    '"""\n',
   ].join('\n');
 }
 
@@ -148,6 +147,29 @@ function assertNotSymlinkFile(filePath) {
   if (lstatSync(filePath, { throwIfNoEntry: false })?.isSymbolicLink()) {
     throw new Error(`Refusing to operate on symbolic link file: ${filePath}`);
   }
+}
+
+function assertNoSymlinkAncestors(resolvedRoot, targetDir) {
+  const resolvedTarget = assertInsideDir(resolvedRoot, targetDir);
+  const rel = path.relative(resolvedRoot, resolvedTarget);
+  const segments = rel.split(path.sep).filter(Boolean);
+  let current = resolvedRoot;
+  for (const segment of segments) {
+    current = path.join(current, segment);
+    assertNotSymlinkDir(current);
+  }
+}
+
+function resolveExistingTargets(resolvedRoot) {
+  const existing = [];
+  for (const candidate of SUPPORTED_TARGETS) {
+    const toolDir = path.join(resolvedRoot, `.${candidate}`);
+    assertNotSymlinkDir(toolDir);
+    if (existsSync(toolDir)) {
+      existing.push(candidate);
+    }
+  }
+  return existing;
 }
 
 function assertManagedDirsSafe(resolvedRoot, targets) {
@@ -290,14 +312,19 @@ export function syncTools(
   rootDir,
   { target = 'all', dryRun = false, clean = false, check = false } = {}
 ) {
-  if (target !== 'all' && !SUPPORTED_TARGETS.includes(target)) {
+  if (target !== 'all' && target !== 'existing' && !SUPPORTED_TARGETS.includes(target)) {
     throw new Error(
-      `Unsupported target "${target}". Supported targets: all, ${SUPPORTED_TARGETS.join(', ')}.`
+      `Unsupported target "${target}". Supported targets: all, existing, ${SUPPORTED_TARGETS.join(', ')}.`
     );
   }
 
   const resolvedRoot = path.resolve(rootDir);
-  const targets = target === 'all' ? [...SUPPORTED_TARGETS] : [target];
+  const targets =
+    target === 'all'
+      ? [...SUPPORTED_TARGETS]
+      : target === 'existing'
+        ? resolveExistingTargets(resolvedRoot)
+        : [target];
   assertManagedDirsSafe(resolvedRoot, targets);
 
   const agentsDir = path.join(resolvedRoot, '.agents', 'agents');
@@ -383,6 +410,7 @@ export function syncTools(
   if (check) {
     const drifted = [];
     for (const entry of plannedEntries) {
+      assertNoSymlinkAncestors(resolvedRoot, path.dirname(entry.absPath));
       assertNotSymlinkFile(entry.absPath);
       if (!existsSync(entry.absPath) || !readFileSync(entry.absPath).equals(entry.buffer)) {
         drifted.push(entry.posixRel);
@@ -403,7 +431,7 @@ export function syncTools(
   if (!dryRun) {
     for (const entry of plannedEntries) {
       const parentDir = path.dirname(entry.absPath);
-      assertNotSymlinkDir(parentDir);
+      assertNoSymlinkAncestors(resolvedRoot, parentDir);
       assertNotSymlinkFile(entry.absPath);
       mkdirSync(parentDir, { recursive: true });
       writeFileSync(entry.absPath, entry.buffer);
@@ -450,7 +478,7 @@ function parseCliArgs(argv) {
   return { help: false, target, dryRun, clean, check };
 }
 
-const USAGE_TEXT = `Usage: node scripts/sync-tools.mjs [--target=all|${SUPPORTED_TARGETS.join('|')}] [--dry-run] [--clean] [--check]`;
+const USAGE_TEXT = `Usage: node scripts/sync-tools.mjs [--target=all|existing|${SUPPORTED_TARGETS.join('|')}] [--dry-run] [--clean] [--check]`;
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const isEntrypoint =
@@ -474,9 +502,13 @@ if (isEntrypoint) {
 
     if (args.check) {
       if (result.inSync) {
-        console.log(
-          `Sync check passed: ${result.files.length} file(s) in sync across target(s) [${result.targets.join(', ')}].`
-        );
+        if (result.targets.length === 0) {
+          console.log('Sync check passed: no mirrored tool directories found (0 targets checked).');
+        } else {
+          console.log(
+            `Sync check passed: ${result.files.length} file(s) in sync across target(s) [${result.targets.join(', ')}].`
+          );
+        }
         process.exit(0);
       }
       console.error(
@@ -491,13 +523,17 @@ if (isEntrypoint) {
       process.exit(1);
     }
 
-    const modeLabel = result.dryRun ? 'Dry-run complete' : 'Synced';
-    const cleanSuffix = args.clean
-      ? ` (${result.removed.length} stale file(s) ${result.dryRun ? 'would be removed' : 'removed'})`
-      : '';
-    console.log(
-      `${modeLabel}: ${result.files.length} file(s) across target(s) [${result.targets.join(', ')}]${cleanSuffix}.`
-    );
+    if (result.targets.length === 0) {
+      console.log('No mirrored tool directories found; nothing to sync.');
+    } else {
+      const modeLabel = result.dryRun ? 'Dry-run complete' : 'Synced';
+      const cleanSuffix = args.clean
+        ? ` (${result.removed.length} stale file(s) ${result.dryRun ? 'would be removed' : 'removed'})`
+        : '';
+      console.log(
+        `${modeLabel}: ${result.files.length} file(s) across target(s) [${result.targets.join(', ')}]${cleanSuffix}.`
+      );
+    }
   } catch (err) {
     console.error(err instanceof Error ? err.message : String(err));
     console.error(USAGE_TEXT);

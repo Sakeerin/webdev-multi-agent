@@ -59,14 +59,16 @@ webdev-multi-agent/
 ├── CUSTOMIZING.md                   # Guide for adapting skills, sub-agents, CI & hosting to your stack
 ├── LICENSE                          # MIT License
 ├── PLAN.md                          # Clean blank task execution plan template
-├── package.json                     # Zero-dependency root scripts (validate, test, sync, template:init)
+├── package.json                     # Zero-dependency root scripts (lint, validate, test, sync, template:init)
 ├── .nvmrc                           # Node.js 22 LTS version pin
 ├── .github/
 │   ├── PULL_REQUEST_TEMPLATE.md     # Proof-driven PR checklist aligned with AGENTS.md
 │   ├── dependabot.yml               # Monthly GitHub Actions version updates
 │   └── workflows/
-│       └── ci.yml                   # Playbook validation, sync tests, secret checks & conditional app gates
+│       └── ci.yml                   # Cross-platform (Ubuntu + Windows) playbook, lint, sync, secret & conditional app gates
 ├── scripts/
+│   ├── lint.mjs                     # Zero-dependency syntax linter for root scripts/*.mjs (node --check)
+│   ├── lint.test.mjs                # Unit tests for root scripts linter (node:test)
 │   ├── validate-agents.mjs          # Zero-dependency .agents/, tool allowlist & markdown link validator
 │   ├── validate-agents.test.mjs     # Unit tests for agent/skill validation (node:test)
 │   ├── sync-tools.mjs               # Mirror .agents/ to Claude, Cursor, Gemini, or Codex (--clean / --check)
@@ -119,19 +121,21 @@ Mirror `.agents/` to your preferred tool in one command (automatically maps `rea
 
 ```bash
 npm run sync:dry-run                              # Preview sync across all targets
-node scripts/sync-tools.mjs --target=claude --clean  # Supports: claude | cursor | gemini | codex | all
-npm run sync:check                                # Verify mirrored files have zero drift on disk
+node scripts/sync-tools.mjs --target=claude --clean  # Supports: all | existing | claude | cursor | gemini | codex
+npm run sync:check                                # Uses --target=existing to auto-detect mirrored tool dirs and verify zero drift
 ```
 
 ---
 
 ## Validate Playbook & Skills
 
-Run the zero-dependency root validator and test suites anytime you modify `AGENTS.md`, sub-agents, or skills (requires **Node.js >= 22**):
+Run the zero-dependency root linter, validator, and test suites anytime you modify `AGENTS.md`, sub-agents, skills, or scripts (requires **Node.js >= 22**):
 
 ```bash
+npm run lint           # Checks syntax of all root scripts/*.mjs (node --check)
 npm run validate       # Validates AGENTS.md, sub-agent tool allowlists, skills & relative markdown links
-npm test               # Runs all root unit tests (validator, cross-tool sync & template initializer)
+npm test               # Runs all root unit tests (lint, validator, cross-tool sync & template initializer)
+npm run sync:check     # Auto-detects existing mirrored tool dirs (--target=existing) and verifies zero drift
 npm run sync:dry-run   # Dry-runs cross-tool mirroring across Claude, Cursor, Gemini & Codex
 ```
 

@@ -388,5 +388,129 @@ describe('syncTools', () => {
     if (createdRulesLink) {
       assert.throws(() => syncTools(cursorDir, { target: 'cursor' }), /symbolic link.*rules/i);
     }
+
+    // Intermediate symlinked directory (ancestor of parentDir) must be rejected even without --clean/--check
+    const nestedDir = createTempWorkspace({ withNestedReference: false });
+    const secRefsDir = path.join(nestedDir, '.agents', 'skills', 'security-and-hardening', 'references');
+    rmSync(secRefsDir, { recursive: true, force: true });
+    const deepRefDir = path.join(secRefsDir, 'deep');
+    mkdirSync(deepRefDir, { recursive: true });
+    writeFileSync(path.join(deepRefDir, 'nested-check.md'), '# Deep Nested Reference\n', 'utf8');
+
+    mkdirSync(path.join(nestedDir, '.claude', 'skills', 'security-and-hardening'), {
+      recursive: true,
+    });
+    let createdNestedLink = false;
+    try {
+      symlinkSync(
+        externalDir,
+        path.join(nestedDir, '.claude', 'skills', 'security-and-hardening', 'references'),
+        process.platform === 'win32' ? 'junction' : 'dir'
+      );
+      createdNestedLink = true;
+    } catch (err) {
+      if (err?.code !== 'EPERM' && err?.code !== 'EACCES') {
+        throw err;
+      }
+    }
+
+    if (createdNestedLink) {
+      assert.throws(
+        () => syncTools(nestedDir, { target: 'claude' }),
+        /symbolic link.*references/i
+      );
+      assert.equal(existsSync(path.join(externalDir, 'deep', 'nested-check.md')), false);
+    }
+  });
+
+  it('supports --target=existing to auto-detect existing mirrored directories and pass when none exist', () => {
+    const dir = createTempWorkspace();
+
+    // 1. When zero target directories exist on disk
+    const emptyCheckRes = syncTools(dir, { target: 'existing', check: true });
+    assert.deepEqual(emptyCheckRes, {
+      targets: [],
+      dryRun: false,
+      check: true,
+      inSync: true,
+      files: [],
+      removed: [],
+      drifted: [],
+      stale: [],
+    });
+
+    const emptyDryRes = syncTools(dir, { target: 'existing', dryRun: true });
+    assert.deepEqual(emptyDryRes, {
+      targets: [],
+      dryRun: true,
+      check: false,
+      files: [],
+      removed: [],
+    });
+
+    // CLI mode with zero targets prints clear message and exits 0
+    const tempScriptsDir = path.join(dir, 'scripts');
+    mkdirSync(tempScriptsDir, { recursive: true });
+    cpSync(SYNC_SCRIPT_PATH, path.join(tempScriptsDir, 'sync-tools.mjs'));
+    cpSync(
+      path.join(__dirname, 'validate-agents.mjs'),
+      path.join(tempScriptsDir, 'validate-agents.mjs')
+    );
+
+    const cliEmptyCheck = spawnSync(
+      process.execPath,
+      [path.join(tempScriptsDir, 'sync-tools.mjs'), '--target=existing', '--check'],
+      { encoding: 'utf8' }
+    );
+    assert.equal(cliEmptyCheck.status, 0);
+    assert.match(cliEmptyCheck.stdout, /no mirrored tool directories found/i);
+
+    const cliEmptySync = spawnSync(
+      process.execPath,
+      [path.join(tempScriptsDir, 'sync-tools.mjs'), '--target=existing', '--dry-run'],
+      { encoding: 'utf8' }
+    );
+    assert.equal(cliEmptySync.status, 0);
+    assert.match(cliEmptySync.stdout, /no mirrored tool directories found/i);
+
+    // 2. When ONLY .claude exists, validates ONLY ['claude'] and returns inSync: true
+    syncTools(dir, { target: 'claude' });
+    const claudeOnlyCheck = syncTools(dir, { target: 'existing', check: true });
+    assert.deepEqual(claudeOnlyCheck.targets, ['claude']);
+    assert.equal(claudeOnlyCheck.inSync, true);
+    assert.deepEqual(claudeOnlyCheck.drifted, []);
+    assert.deepEqual(claudeOnlyCheck.stale, []);
+    assert.equal(existsSync(path.join(dir, '.cursor')), false);
+
+    // 3. When a file in .claude is modified, returns inSync: false with the drifted file
+    writeFileSync(path.join(dir, '.claude', 'agents', 'web-dev.md'), '# Drifted\n', 'utf8');
+    const driftedCheck = syncTools(dir, { target: 'existing', check: true });
+    assert.deepEqual(driftedCheck.targets, ['claude']);
+    assert.equal(driftedCheck.inSync, false);
+    assert.deepEqual(driftedCheck.drifted, ['.claude/agents/web-dev.md']);
+
+    // 4. Rejects symlinked candidate directory under --target=existing
+    const externalDir = mkdtempSync(path.join(os.tmpdir(), 'sync-tools-existing-ext-'));
+    tempDirs.push(externalDir);
+    const symlinkWorkspace = createTempWorkspace();
+    let createdLink = false;
+    try {
+      symlinkSync(
+        externalDir,
+        path.join(symlinkWorkspace, '.gemini'),
+        process.platform === 'win32' ? 'junction' : 'dir'
+      );
+      createdLink = true;
+    } catch (err) {
+      if (err?.code !== 'EPERM' && err?.code !== 'EACCES') {
+        throw err;
+      }
+    }
+    if (createdLink) {
+      assert.throws(
+        () => syncTools(symlinkWorkspace, { target: 'existing', check: true }),
+        /symbolic link.*\.gemini/i
+      );
+    }
   });
 });
