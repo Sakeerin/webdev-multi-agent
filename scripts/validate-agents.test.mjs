@@ -645,5 +645,87 @@ describe('validateWorkspace (fixture edge cases)', () => {
     const brokenAgentsMdRes = validateWorkspace(brokenAgentsMdDir);
     assert.equal(brokenAgentsMdRes.ok, false);
     assert.ok(brokenAgentsMdRes.errors.some((e) => e.includes('./ghost-playbook.md')));
+
+    const brokenPlanMdDir = makeFixture();
+    writeFixtureFile(
+      brokenPlanMdDir,
+      'PLAN.md',
+      '# Plan\n\nSee [missing spec](./MISSING_SPEC.md).\n'
+    );
+    const brokenPlanMdRes = validateWorkspace(brokenPlanMdDir);
+    assert.equal(brokenPlanMdRes.ok, false);
+    assert.ok(brokenPlanMdRes.errors.some((e) => e.includes('./MISSING_SPEC.md')));
+  });
+
+  it('fails when a sub-agent declares duplicate skills or duplicate tools', () => {
+    const dupSkillDir = makeFixture();
+    writeFixtureFile(
+      dupSkillDir,
+      '.agents/agents/web-dev.md',
+      [
+        '---',
+        'name: web-dev',
+        'description: Duplicate skills.',
+        'skills:',
+        '  - frontend-ui-engineering',
+        '  - frontend-ui-engineering',
+        'tools: [read_file, write_file]',
+        '---',
+        'Body',
+      ].join('\n')
+    );
+    const dupSkillRes = validateWorkspace(dupSkillDir);
+    assert.equal(dupSkillRes.ok, false);
+    assert.ok(
+      dupSkillRes.errors.some((e) => /duplicate skill/i.test(e) && e.includes('frontend-ui-engineering')),
+      `Expected duplicate skill error, got: ${dupSkillRes.errors.join('; ')}`
+    );
+
+    const dupToolDir = makeFixture();
+    writeFixtureFile(
+      dupToolDir,
+      '.agents/agents/web-dev.md',
+      [
+        '---',
+        'name: web-dev',
+        'description: Duplicate tools.',
+        'skills: [frontend-ui-engineering]',
+        'tools: [read_file, write_file, read_file]',
+        '---',
+        'Body',
+      ].join('\n')
+    );
+    const dupToolRes = validateWorkspace(dupToolDir);
+    assert.equal(dupToolRes.ok, false);
+    assert.ok(
+      dupToolRes.errors.some((e) => /duplicate tool/i.test(e) && e.includes('read_file')),
+      `Expected duplicate tool error, got: ${dupToolRes.errors.join('; ')}`
+    );
+  });
+
+  it('handles filenames containing apostrophes both with and without single-quoted Markdown link titles', () => {
+    const dir = makeFixture();
+    writeFixtureFile(
+      dir,
+      ".agents/skills/frontend-ui-engineering/o'reilly.md",
+      "# O'Reilly Reading Guide\n"
+    );
+    writeFixtureFile(
+      dir,
+      '.agents/skills/frontend-ui-engineering/SKILL.md',
+      [
+        '---',
+        'name: frontend-ui-engineering',
+        'description: Build accessible 375px mobile-first UI.',
+        '---',
+        '',
+        "# Frontend UI Engineering",
+        '',
+        "Read [titled guide](./o'reilly.md 'Reading Guide') and [plain guide](./o'reilly.md).",
+      ].join('\n')
+    );
+
+    const res = validateWorkspace(dir);
+    assert.equal(res.ok, true, `Unexpected errors: ${res.errors.join('; ')}`);
   });
 });

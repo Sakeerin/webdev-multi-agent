@@ -201,15 +201,21 @@ function stripMarkdownCode(rawMarkdown) {
 }
 
 function stripOptionalLinkTitle(rawTarget) {
-  const trimmed = rawTarget.trim();
-  const lastChar = trimmed[trimmed.length - 1];
-  if (lastChar === '"' || lastChar === "'") {
-    const openQuoteIdx = trimmed.indexOf(lastChar);
-    if (openQuoteIdx > 0 && /\s/.test(trimmed[openQuoteIdx - 1])) {
-      return trimmed.slice(0, openQuoteIdx).trim();
+  return rawTarget.trim().replace(/\s+(?:"[^"]*"|'[^']*')$/, '').trim();
+}
+
+function findDuplicates(items) {
+  const seen = new Set();
+  const duplicates = [];
+  const reported = new Set();
+  for (const item of items) {
+    if (seen.has(item) && !reported.has(item)) {
+      reported.add(item);
+      duplicates.push(item);
     }
+    seen.add(item);
   }
-  return trimmed;
+  return duplicates;
 }
 
 function collectMarkdownFilesRecursive(currentDir, results = []) {
@@ -243,11 +249,11 @@ function validateRelativeMarkdownLinks(rootDir, markdownFilePath, rawContent, er
       continue;
     }
 
-    const unwrapped =
-      rawTarget.startsWith('<') && rawTarget.endsWith('>')
-        ? rawTarget.slice(1, -1).trim()
-        : rawTarget;
-    const withoutTitle = stripOptionalLinkTitle(unwrapped);
+    const titleStripped = stripOptionalLinkTitle(rawTarget);
+    const withoutTitle =
+      titleStripped.startsWith('<') && titleStripped.endsWith('>')
+        ? titleStripped.slice(1, -1).trim()
+        : titleStripped;
 
     if (
       withoutTitle.length === 0 ||
@@ -341,7 +347,12 @@ export function validateWorkspace(rootDir) {
     validateRelativeMarkdownLinks(rootDir, agentsMdPath, agentsMdContent, errors);
   }
 
-  for (const optionalDoc of ['README.md', 'CUSTOMIZING.md', '.github/PULL_REQUEST_TEMPLATE.md']) {
+  for (const optionalDoc of [
+    'README.md',
+    'CUSTOMIZING.md',
+    'PLAN.md',
+    '.github/PULL_REQUEST_TEMPLATE.md',
+  ]) {
     const optionalDocPath = path.join(rootDir, optionalDoc);
     if (existsSync(optionalDocPath) && statSync(optionalDocPath).isFile()) {
       const optionalDocContent = readFileSync(optionalDocPath, 'utf8');
@@ -461,6 +472,12 @@ export function validateWorkspace(rootDir) {
       if (!Array.isArray(skills) || skills.length === 0) {
         errors.push(`Sub-agent "${stem}" must list at least one skill in frontmatter "skills".`);
       } else {
+        const duplicateSkills = findDuplicates(skills);
+        if (duplicateSkills.length > 0) {
+          errors.push(
+            `Sub-agent "${stem}" declares duplicate skill(s): ${duplicateSkills.join(', ')}.`
+          );
+        }
         for (const skillName of skills) {
           referencedSkills.add(skillName);
           if (!discoveredSkills.has(skillName)) {
@@ -474,6 +491,12 @@ export function validateWorkspace(rootDir) {
       if (!Array.isArray(tools) || tools.length === 0) {
         errors.push(`Sub-agent "${stem}" must declare explicit frontmatter "tools".`);
       } else {
+        const duplicateTools = findDuplicates(tools);
+        if (duplicateTools.length > 0) {
+          errors.push(
+            `Sub-agent "${stem}" declares duplicate tool(s): ${duplicateTools.join(', ')}.`
+          );
+        }
         const autoInjected = tools.filter((tool) => AUTO_INJECTED_DISALLOWED_TOOLS.has(tool));
         if (autoInjected.length > 0) {
           errors.push(
