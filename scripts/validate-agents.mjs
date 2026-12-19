@@ -201,7 +201,15 @@ function stripMarkdownCode(rawMarkdown) {
 }
 
 function stripOptionalLinkTitle(rawTarget) {
-  return rawTarget.trim().replace(/\s+(?:"[^"]*"|'[^']*')$/, '').trim();
+  const trimmed = rawTarget.trim();
+  const quote = trimmed[trimmed.length - 1];
+  if (quote === '"' || quote === "'") {
+    const openIdx = trimmed.lastIndexOf(quote, trimmed.length - 2);
+    if (openIdx > 0 && /\s/.test(trimmed[openIdx - 1])) {
+      return trimmed.slice(0, openIdx).trimEnd();
+    }
+  }
+  return trimmed;
 }
 
 function findDuplicates(items) {
